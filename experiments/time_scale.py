@@ -1,3 +1,5 @@
+import csv
+import os
 import random
 import statistics
 import sys
@@ -6,19 +8,26 @@ import time
 import duckdb
 
 W, HOW_MANY, MAX_CORRECTION, QUANTILE = 20, 50, 5, 0.9
+REPEATS = 5
+RESULTS = os.path.join(os.path.dirname(__file__), "results", "time_scale.csv")
 
 
-def median_ms(fn, repeats=3):
-    """Run fn a few times and return the median time in ms, plus the result."""
+def timed(fn, repeats=REPEATS):
+    """Run fn several times. Return (median, min, max) in ms, plus the last result."""
     times = []
+    result = None
     for _ in range(repeats):
         t0 = time.perf_counter()
         result = fn()
-        times.append(time.perf_counter() - t0)
-    return statistics.median(times) * 1000, result
+        times.append((time.perf_counter() - t0) * 1000)
+    return statistics.median(times), min(times), max(times), result
 
 
-def run(n):
+def fmt(t):
+    return f"{t[0]:8.1f} [{t[1]:.0f}-{t[2]:.0f}]"
+
+
+def run(n, run_id):
     rng = random.Random(1)
     con = duckdb.connect()
     con.execute("CREATE TABLE purchases (i INTEGER, a INTEGER)")
@@ -80,17 +89,29 @@ def run(n):
                     changed.add(i)
         return changed, rechecks
 
-    t_full, (c_full, _) = median_ms(redo_everything)
-    t_old, (c_old, n_old) = median_ms(old_way)
-    t_gap, (c_gap, n_gap) = median_ms(gap_way)
+    full = timed(redo_everything)
+    old = timed(old_way)
+    gap = timed(gap_way)
+    c_full, c_old, c_gap = full[3][0], old[3][0], gap[3][0]
     assert c_full == c_old == c_gap          # all three must find exactly the same decisions
+    n_old, n_gap = old[3][1], gap[3][1]
 
-    print(f"{n:>11,} | {t_full:9.1f} ms | {t_old:9.1f} ms ({n_old:4d}) | "
-          f"{t_gap:9.1f} ms ({n_gap:3d}) | {len(c_full):3d}")
+    print(f"{n:>11,} | {fmt(full)} | {fmt(old)} ({n_old:4d}) | {fmt(gap)} ({n_gap:3d}) | {len(c_full):3d}")
+
+    os.makedirs(os.path.dirname(RESULTS), exist_ok=True)
+    new_file = not os.path.exists(RESULTS)
+    with open(RESULTS, "a", newline="") as f:
+        out = csv.writer(f)
+        if new_file:
+            out.writerow(["run_id", "n", "method", "median_ms", "min_ms", "max_ms", "rechecks", "changed"])
+        for name, t, k in (("redo_everything", full, 1), ("old_way", old, n_old), ("gap_way", gap, n_gap)):
+            out.writerow([run_id, n, name, round(t[0], 1), round(t[1], 1), round(t[2], 1), k, len(c_full)])
 
 
 if __name__ == "__main__":
     sizes = [int(x) for x in sys.argv[1:]] or [200_000, 2_000_000]
-    print("  purchases | redo everything | old way (rechecks) | gap way (rechecks) | really changed")
+    run_id = time.strftime("%Y%m%d-%H%M%S")
+    print(f"  purchases |   redo everything [min-max] |   old way [min-max] (rechecks) |"
+          f"   gap way [min-max] (rechecks) | changed   (median of {REPEATS} runs, ms)")
     for size in sizes:
-        run(size)
+        run(size, run_id)
