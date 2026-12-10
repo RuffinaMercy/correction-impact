@@ -9,16 +9,15 @@ def test_gap_plus_8():
 
 
 def test_gap_plus_3():
-    assert gap_changed(A, {1: 3}, 3, 100) == (..., ...)     # your answer
+    assert gap_changed(A, {1: 3}, 3, 100) == (set(), 0)
 
 
 def test_gap_plus_10_lands_on_the_line():
-    assert gap_changed(A, {3: 10}, 3, 100) == (..., ...)    # your answer
+    assert gap_changed(A, {3: 10}, 3, 100) == (set(), 0)
 
 
 def test_gap_plus_11_crosses_the_line():
-    assert gap_changed(A, {3: 11}, 3, 100) == (..., ...)    # your answer
-
+    assert gap_changed(A, {3: 11}, 3, 100) == ({4}, 1)
 
 def test_gap_agrees_with_redo_everything():
     for corr in [{1: 8}, {1: 3}, {3: 10}, {3: 11}, {0: 60}, {2: -3}]:
