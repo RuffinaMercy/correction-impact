@@ -47,3 +47,14 @@ def test_chain_way_agrees_with_redo_everything():
             continue
         truth = truth_changed(a, corr, w, theta, True)
         assert gap_chain_changed(a, corr, w, theta)[0] == truth, (a, w, theta, corr)
+
+def test_no_wasted_rechecks():
+    rng = random.Random(2029)
+    for _ in range(3000):
+        a, w, theta, corr = make_case(rng)
+        if not corr:
+            continue
+        changed, rechecked = gap_changed(a, corr, w, theta)
+        assert rechecked == len(changed), (a, w, theta, corr)
+        changed, rechecked = gap_chain_changed(a, corr, w, theta)
+        assert rechecked == len(changed), (a, w, theta, corr)
