@@ -25,10 +25,12 @@ def timed(fn, repeats=REPEATS):
 
 
 def fmt(t):
+    if t is None:
+        return "     skipped    "
     return f"{t[0]:8.1f} [{t[1]:.0f}-{t[2]:.0f}]"
 
 
-def run(n, run_id, how_many=HOW_MANY):
+def run(n, run_id, how_many=HOW_MANY, skip_old=False):
     rng = random.Random(1)
     con = duckdb.connect()
     con.execute("CREATE TABLE purchases (i INTEGER, a INTEGER)")
@@ -103,11 +105,14 @@ def run(n, run_id, how_many=HOW_MANY):
         return changed, rechecks
 
     full = timed(redo_everything)
-    old = timed(old_way)
+    old = None if skip_old else timed(old_way)
     gap = timed(gap_way)
-    c_full, c_old, c_gap = full[3][0], old[3][0], gap[3][0]
-    assert c_full == c_old == c_gap          # all three must find exactly the same decisions
-    n_old, n_gap = old[3][1], gap[3][1]
+    c_full, c_gap = full[3][0], gap[3][0]
+    assert c_full == c_gap                   # the methods must find exactly the same decisions
+    if old is not None:
+        assert old[3][0] == c_full
+    n_old = old[3][1] if old is not None else 0
+    n_gap = gap[3][1]
 
     print(f"{n:>11,} | {how_many:>5} | {fmt(full)} | {fmt(old)} ({n_old:5d}) | "
           f"{fmt(gap)} ({n_gap:4d}) | {len(c_full):4d}")
@@ -120,12 +125,16 @@ def run(n, run_id, how_many=HOW_MANY):
             out.writerow(["run_id", "n", "corrections", "method", "median_ms", "min_ms", "max_ms",
                           "rechecks", "changed"])
         for name, t, k in (("redo_everything", full, 1), ("old_way", old, n_old), ("gap_way", gap, n_gap)):
+            if t is None:
+                continue
             out.writerow([run_id, n, how_many, name, round(t[0], 1), round(t[1], 1), round(t[2], 1),
                           k, len(c_full)])
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
+    skip_old = "--skip-old" in args
+    args = [x for x in args if x != "--skip-old"]
     corrections = [HOW_MANY]
     if "--corrections" in args:
         k = args.index("--corrections")
@@ -137,4 +146,4 @@ if __name__ == "__main__":
           f"   gap way [min-max] (rechecks) | changed   (median of {REPEATS} runs, ms)")
     for size in sizes:
         for how_many in corrections:
-            run(size, run_id, how_many)
+            run(size, run_id, how_many, skip_old)
