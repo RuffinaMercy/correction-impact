@@ -1,3 +1,4 @@
+import bisect
 import csv
 import os
 import random
@@ -51,6 +52,18 @@ def run(n, run_id, how_many=HOW_MANY):
         con.execute("UPDATE purchases SET a = a + ? WHERE i = ?", [d, j])
     affected = sorted({i for j in corr for i in range(j, min(n, j + W))})
 
+    # running totals of the corrections, so "how far did this person's total move?" is one lookup
+    positions = sorted(corr)
+    prefix = [0]
+    for j in positions:
+        prefix.append(prefix[-1] + corr[j])
+
+    def shift_for(i):
+        lo = max(0, i - W + 1)
+        left = bisect.bisect_left(positions, lo)
+        right = bisect.bisect_right(positions, i)
+        return prefix[right] - prefix[left]
+
     def old_totals():
         ids = ",".join(map(str, affected))
         return dict(con.execute(f"SELECT i, total FROM old_results WHERE i IN ({ids})").fetchall())
@@ -77,7 +90,7 @@ def run(n, run_id, how_many=HOW_MANY):
         ot = old_totals()
         changed, rechecks = set(), 0
         for i in affected:
-            shift = sum(d for j, d in corr.items() if max(0, i - W + 1) <= j <= i)
+            shift = shift_for(i)
             was_flagged = ot[i] > theta
             if was_flagged:
                 can_flip = -shift >= ot[i] - theta
