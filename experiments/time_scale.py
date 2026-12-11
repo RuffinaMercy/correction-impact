@@ -104,18 +104,29 @@ def run(n, run_id, how_many=HOW_MANY, skip_old=False):
                     changed.add(i)
         return changed, rechecks
 
+    def incremental_way():
+        # no recheck at all: for a sum, new total = stored old total + how far it moved
+        ot = old_totals()
+        changed = set()
+        for i in affected:
+            new_total = ot[i] + shift_for(i)
+            if (new_total > theta) != (ot[i] > theta):
+                changed.add(i)
+        return changed, 0
+
     full = timed(redo_everything)
     old = None if skip_old else timed(old_way)
     gap = timed(gap_way)
-    c_full, c_gap = full[3][0], gap[3][0]
-    assert c_full == c_gap                   # the methods must find exactly the same decisions
+    inc = timed(incremental_way)
+    c_full, c_gap, c_inc = full[3][0], gap[3][0], inc[3][0]
+    assert c_full == c_gap == c_inc          # the methods must find exactly the same decisions
     if old is not None:
         assert old[3][0] == c_full
     n_old = old[3][1] if old is not None else 0
     n_gap = gap[3][1]
 
     print(f"{n:>11,} | {how_many:>5} | {fmt(full)} | {fmt(old)} ({n_old:5d}) | "
-          f"{fmt(gap)} ({n_gap:4d}) | {len(c_full):4d}")
+          f"{fmt(gap)} ({n_gap:4d}) | {fmt(inc)} | {len(c_full):4d}")
 
     os.makedirs(os.path.dirname(RESULTS), exist_ok=True)
     new_file = not os.path.exists(RESULTS)
@@ -124,7 +135,8 @@ def run(n, run_id, how_many=HOW_MANY, skip_old=False):
         if new_file:
             out.writerow(["run_id", "n", "corrections", "method", "median_ms", "min_ms", "max_ms",
                           "rechecks", "changed"])
-        for name, t, k in (("redo_everything", full, 1), ("old_way", old, n_old), ("gap_way", gap, n_gap)):
+        for name, t, k in (("redo_everything", full, 1), ("old_way", old, n_old), ("gap_way", gap, n_gap),
+                           ("incremental", inc, 0)):
             if t is None:
                 continue
             out.writerow([run_id, n, how_many, name, round(t[0], 1), round(t[1], 1), round(t[2], 1),
@@ -143,7 +155,7 @@ if __name__ == "__main__":
     sizes = [int(x) for x in args] or [200_000, 2_000_000]
     run_id = time.strftime("%Y%m%d-%H%M%S")
     print(f"  purchases | corr. |   redo everything [min-max] |   old way [min-max] (rechecks) |"
-          f"   gap way [min-max] (rechecks) | changed   (median of {REPEATS} runs, ms)")
+          f"   gap way [min-max] (rechecks) |   incremental [min-max] | changed   (median of {REPEATS} runs, ms)")
     for size in sizes:
         for how_many in corrections:
             run(size, run_id, how_many, skip_old)
